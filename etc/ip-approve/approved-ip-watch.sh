@@ -76,7 +76,7 @@ notify_bark() {
         body=$(printf '%s\n\n请及时审批：https://192.168.100.1/switch.html' "$body")
         md=$(printf '%s\n\n[请及时审批](https://192.168.100.1/switch.html)' "$md")
     fi
-    title="IP审批：$ip"
+    title="IP审批"
     if [ -n "${BARK_KEY:-}" ]; then
         payload="{\"device_key\":\"$(_json_str "$BARK_KEY")\",\"title\":\"$(_json_str "$title")\",\"body\":\"$(_json_str "$body")\",\"markdown\":\"$(_json_str "$md")\",\"group\":\"IP审批\",\"level\":\"timeSensitive\",\"ttl\":1800}"
     else
