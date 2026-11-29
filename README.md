@@ -1,6 +1,6 @@
 # ip-approve — 路由器 IP 审批防火墙体系
 
-对暴露在公网的审批端口做「探测进 pending → 钉钉推送 → 一键批准 / 拒绝」的动态放行体系。未列名的新来源先进入待审批队列，批准后写入白名单永久放行，拒绝则进入黑名单静默丢弃；未列名的境外来源在国籍网关直接丢弃，不进审核。
+对暴露在公网的审批端口做「探测进 pending → 钉钉 / Bark 推送 → 一键批准 / 拒绝」的动态放行体系。未列名的新来源先进入待审批队列，批准后写入白名单永久放行，拒绝则进入黑名单静默丢弃；未列名的境外来源在国籍网关直接丢弃，不进审核。
 
 - 运行环境：OpenWrt / iStoreOS（fw4 + nftables），设备架构 aarch64
 - 规则规模：input / forward × IPv4 / IPv6 共 **4 组**，每组固定 **5 条**规则（allow → deny → cn-gate → pending → probe-log）
@@ -11,7 +11,7 @@
 ```
 公网探测审批端口
   → fw4 probe-log 写内核日志
-  → approved-ip-watch 抓取日志 → 写入 nft pending 集合 + pending.list → 推钉钉 actionCard
+  → approved-ip-watch 抓取日志 → 写入 nft pending 集合 + pending.list → 推钉钉 actionCard / Bark 通知
   → 手机点「批准 / 拒绝」
       → Tailscale Funnel 443 → 127.0.0.1:50080（uhttpd）
       → ip-approve-quick 验签（HMAC + 30 分钟时效 + pending 校验）
@@ -30,10 +30,11 @@
 | LuCI + rpcd + ucode | 面板控制器与开关接口会话鉴权 | 必需（面板部分） |
 | `www/cgi-bin/ip-approve` | 批准 / 拒绝 / 移除黑白名单，写 nft + 名单文件；提供 pending / 黑白名单只读查询 | 必需 |
 | openssl | HMAC-SHA256 签名 / 验签（钉钉加签 + 快捷链接） | 必需 |
-| busybox curl | 推送钉钉 | 必需 |
+| busybox curl | 推送钉钉 / Bark | 必需（推送通道） |
 | busybox `logread -f` | watch 服务跟踪内核防火墙日志 | 必需 |
 | Tailscale（tailscaled，MagicDNS + HTTPS 证书） | Funnel 公网入口 `https://<域名>:443 → 127.0.0.1:50080` | 可选（一键审批需要） |
 | 钉钉群机器人（webhook + 加签密钥） | 待审批通知与 actionCard 按钮 | 可选（推送通道） |
+| Bark（官方或自建服务，device_key） | 待审批通知，正文带批准 / 拒绝链接 | 可选（推送通道） |
 
 ## 仓库结构与设备路径
 
@@ -41,9 +42,9 @@
 
 | 仓库路径（即设备相对路径） | 作用 |
 |---------|------|
-| `etc/ip-approve/approved.conf.example` | 配置模板：钉钉 webhook / 加签、4 个端口变量、QUICK_SECRET / QUICK_URL；复制为 `approved.conf`，权限 600 |
+| `etc/ip-approve/approved.conf.example` | 配置模板：钉钉 webhook / 加签、Bark 接口 / 设备密钥、4 个端口变量、QUICK_SECRET / QUICK_URL；复制为 `approved.conf`，权限 600 |
 | `etc/ip-approve/ip-address.sh` | 共享严格 IPv4 / IPv6 / CIDR 校验函数，供主 CGI、快捷 CGI 与 watcher 调用 |
-| `etc/ip-approve/approved-ip-watch.sh` | 监听服务本体：解析探测日志 → pending 集合 + pending.list → 推钉钉 |
+| `etc/ip-approve/approved-ip-watch.sh` | 监听服务本体：解析探测日志 → pending 集合 + pending.list → 推钉钉 / Bark |
 | `etc/ip-approve/sync-approve-firewall.sh` | 各组端口同步 + 缺失集合 / 规则自动重建 |
 | `etc/init.d/approved-ip-watch` | watch 服务 procd 定义（START=99）；注入 `APPROVE_WATCH_SVC=1` 供脚本入口闸门校验 |
 | `etc/init.d/ipapprove-http` | quick 签名 CGI 的 uhttpd 服务定义（127.0.0.1:50080，docroot 为 `etc/ip-approve/quick`） |
@@ -69,8 +70,10 @@
 
 | 变量 | 作用 |
 |------|------|
-| `DING_WEBHOOK` | 钉钉机器人 webhook（含 access_token）；留空或只有前缀则不推送 |
+| `DING_WEBHOOK` | 钉钉机器人 webhook（含 access_token）；留空或只有前缀则关闭钉钉通道 |
 | `DING_SECRET` | 钉钉加签密钥（`SEC` 开头） |
+| `BARK_URL` | Bark 推送接口（官方 `https://api.day.app/push`，自建 `http://<host>:<port>/push`）；留空则关闭 Bark 通道 |
+| `BARK_KEY` | Bark 设备密钥 `device_key`；自建服务与官方接口都需要 |
 | `INPUT_APPROVE_PORT4` | 外网 → 路由器本机（v4）审批端口，空格分隔；留空 = 不创建该组规则 |
 | `INPUT_APPROVE_PORT6` | 外网 → 路由器本机（v6）审批端口 |
 | `FORWARD_APPROVE_PORT4` | 外网 → lan 转发（v4）审批端口 |
@@ -79,6 +82,10 @@
 | `QUICK_URL` | 公网入口域名（Tailscale Funnel）；留空则退回无按钮的 Markdown 通知 |
 
 forward 规则只按端口匹配、不限定目标主机，转发端口应只给单一目标服务使用。
+
+两条推送通道相互独立：钉钉与 Bark 各自判断是否配置齐全（钉钉需 webhook 且不只是 `access_token=` 前缀；Bark 需 `BARK_URL` 非空且不是模板占位符），**配了哪个就推哪个，两个都配则同一事件各推一条，两个都不配则不推送**。多 IP 之间仍沿用原有的全局节流：10 秒内最多推一次，节流对两条通道统一生效，不会因为多一条通道而提高推送频率。
+
+Bark 通知标题为「IP审批：<IP>」，正文依次为 IP、时间、端口、归属地；配置了 `QUICK_SECRET` / `QUICK_URL` 时追加「批准 / 拒绝」两条签名链接（30 分钟有效），点击需在 Bark 中手动打开，不会像钉钉按钮那样一键直达。
 
 ## 服务运维
 
@@ -94,7 +101,7 @@ forward 规则只按端口匹配、不限定目标主机，转发端口应只给
 ### 手动维护命令
 
 ```sh
-/etc/ip-approve/approved-ip-watch.sh test <IP>   # 注入测试 IP：进 pending 并推钉钉（用 RFC5737 段，如 203.0.113.50）
+/etc/ip-approve/approved-ip-watch.sh test <IP>   # 注入测试 IP：进 pending 并按已配通道推送（用 RFC5737 段，如 203.0.113.50）
 /etc/ip-approve/approved-ip-watch.sh backfill    # 把 nft pending 集合已有 IP 回填 pending.list（不推送）
 ```
 

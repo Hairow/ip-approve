@@ -2,9 +2,17 @@
 # 复制到路由器 /etc/ip-approve/approved.conf 后按实际值填写
 # 权限应为 600（含密钥）
 
+# ---- 推送通道（两条通道相互独立：配了哪个就推哪个，两个都配则各推一条，都留空则不推送）----
+# 同一 IP 的通知仍受全局节流限制（10 秒内最多推一次），与具体通道无关
+
 # 钉钉机器人 webhook（access_token 为 hex，DING_SECRET 为 SEC 开头加签密钥）
 DING_WEBHOOK='https://oapi.dingtalk.com/robot/send?access_token=<hex-token>'
 DING_SECRET='SECxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+
+# Bark 推送：BARK_URL 为推送接口（官方 https://api.day.app/push，自建 http://<host>:<port>/push）
+# BARK_KEY 为设备密钥 device_key；BARK_URL 留空即关闭 Bark 通道
+BARK_URL='https://api.day.app/push'
+BARK_KEY='<device-key>'
 
 # ---- input 审批组（外网 -> 路由器本机，规则 ip4-*/ip6-* 各 4 条）----
 # 空格分隔；留空 = 该协议族不创建审批规则，流量走 wan 兜底拒绝（不审批）
