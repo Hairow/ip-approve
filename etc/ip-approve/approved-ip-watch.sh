@@ -68,7 +68,7 @@ notify_bark() {
     if links=$(_quick_links "$ip" "$now"); then
         uok=$(printf '%s\n' "$links" | head -1)
         uno=$(printf '%s\n' "$links" | tail -1)
-        body=$(printf '%s\n\n批准：%s\n拒绝：%s' "$body" "$uok" "$uno")
+        body=$(printf '%s\n\n批准：%s\n拒绝：%s\n\n备注：点上方链接完成审批，链接 30 分钟内有效' "$body" "$uok" "$uno")
     fi
     title="IP审批：$ip"
     if [ -n "${BARK_KEY:-}" ]; then
