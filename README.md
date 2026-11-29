@@ -45,6 +45,7 @@
 | `etc/ip-approve/approved.conf.example` | 配置模板：钉钉 webhook / 加签、Bark 接口 / 设备密钥、4 个端口变量、QUICK_SECRET / QUICK_URL；复制为 `approved.conf`，权限 600 |
 | `etc/ip-approve/ip-address.sh` | 共享严格 IPv4 / IPv6 / CIDR 校验函数，供主 CGI、快捷 CGI 与 watcher 调用 |
 | `etc/ip-approve/approved-ip-watch.sh` | 监听服务本体：解析探测日志 → pending 集合 + pending.list → 推钉钉 / Bark |
+| `etc/ip-approve/funnel-keepalive.sh` | Funnel 心跳保活：绕过 MagicDNS 取真实 ingress，`--resolve` 强制打公网入口，避免手机首次点审批链接等十几秒 |
 | `etc/ip-approve/sync-approve-firewall.sh` | 各组端口同步 + 缺失集合 / 规则自动重建 |
 | `etc/init.d/approved-ip-watch` | watch 服务 procd 定义（START=99）；注入 `APPROVE_WATCH_SVC=1` 供脚本入口闸门校验 |
 | `etc/init.d/ipapprove-http` | quick 签名 CGI 的 uhttpd 服务定义（127.0.0.1:50080，docroot 为 `etc/ip-approve/quick`） |
@@ -99,6 +100,18 @@ Bark payload 同时携带 `body`（纯文本，含完整签名链接，供不支
 ```
 
 两个服务均已 enable 开机自启（S99）。watch 脚本入口带服务闸门：仅 procd 托管进程可进入前台主循环——主判据为 init 注入的 `APPROVE_WATCH_SVC=1` 标记，兜底认父进程为 PID 1（procd 收养）；在终端直接裸跑（父进程为 ash / sshd）会被拒绝并提示改用 init 脚本，不会再起第二个循环。`test` / `backfill` 子命令在闸门之前，不受限制。
+
+### Funnel 保活
+
+手机点审批链接时，若 Funnel 隧道空闲较久，**首次**访问要等 10 秒以上（实测 TLS 握手 16.3s，属 TCP 重传退避），紧接着第二次只要 1.9s，说明是 ingress 到本机的回源通道冷启动，不是 CGI 慢（实际批准流程 0.75s 完成）。
+
+`etc/ip-approve/funnel-keepalive.sh` 以分钟级心跳维持该通道热态，由 cron 调用：
+
+```sh
+* * * * * /etc/ip-approve/funnel-keepalive.sh
+```
+
+脚本会解析 `QUICK_URL` 的域名，探测该域名对应的全部 ingress（v4/v6 各 3 个，并行、单实例 flock、失败才写日志），加 `-v` 可看每项耗时。**注意**：本机 DNS 被 Tailscale MagicDNS 接管，`QUICK_URL` 会解析成 `100.x` 内网地址，直接访问只打到本机 tailscaled（约 0.14s，流量不出公网、ingress 不会变热），所以脚本必须用公共 DNS 取回真实 ingress 再用 `--resolve` 回填，等价于从公网访问同一个 URL。
 
 ### 手动维护命令
 
