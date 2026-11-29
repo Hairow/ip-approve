@@ -71,7 +71,7 @@ notify_bark() {
         uok=$(printf '%s\n' "$links" | head -1)
         uno=$(printf '%s\n' "$links" | tail -1)
         body=$(printf '%s\n\n批准：%s\n拒绝：%s\n\n备注：点上方链接完成审批，链接 30 分钟内有效' "$body" "$uok" "$uno")
-        md=$(printf '%s\n\n#### [✅ 批准](%s)　　　　　[🚫 拒绝](%s)\n\n> **备注：** 点上方链接完成审批，链接 30 分钟内有效' "$md" "$uok" "$uno")
+        md=$(printf '%s\n\n#### 　　[✅ 批准](%s)　　　　　[🚫 拒绝](%s)\n\n> **备注：** 点上方链接完成审批，链接 30 分钟内有效' "$md" "$uok" "$uno")
     else
         body=$(printf '%s\n\n请及时审批：https://192.168.100.1/switch.html' "$body")
         md=$(printf '%s\n\n[请及时审批](https://192.168.100.1/switch.html)' "$md")
