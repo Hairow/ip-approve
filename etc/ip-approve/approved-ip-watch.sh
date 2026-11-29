@@ -61,20 +61,26 @@ notify_ding() {
 }
 
 # Bark：POST JSON 到 BARK_URL；BARK_KEY 非空时带上 device_key（官方 /push 与自建服务都需要）
+# 同时带 body（纯文本）与 markdown（与钉钉同排版）：老图标版本取 body，新版 App 渲染 markdown
 notify_bark() {
     local ip="$1" port_display="$2" geo="$3" stamp="$4" now="$5"
-    local body links uok uno title payload
+    local body md links uok uno title payload
     body=$(printf '%s\n时间：%s\n端口：%s\n归属地：%s' "$ip" "$stamp" "$port_display" "${geo:-未知}")
+    md=$(printf '### %s\n\n**时间：** %s\n\n**端口：** %s\n\n**归属地：** %s' "$ip" "$stamp" "$port_display" "${geo:-未知}")
     if links=$(_quick_links "$ip" "$now"); then
         uok=$(printf '%s\n' "$links" | head -1)
         uno=$(printf '%s\n' "$links" | tail -1)
         body=$(printf '%s\n\n批准：%s\n拒绝：%s\n\n备注：点上方链接完成审批，链接 30 分钟内有效' "$body" "$uok" "$uno")
+        md=$(printf '%s\n\n**批准：** %s\n\n**拒绝：** %s\n\n> **备注：** 点上方链接完成审批，链接 30 分钟内有效' "$md" "$uok" "$uno")
+    else
+        body=$(printf '%s\n\n请及时审批：https://192.168.100.1/switch.html' "$body")
+        md=$(printf '%s\n\n[请及时审批](https://192.168.100.1/switch.html)' "$md")
     fi
     title="IP审批：$ip"
     if [ -n "${BARK_KEY:-}" ]; then
-        payload="{\"device_key\":\"$(_json_str "$BARK_KEY")\",\"title\":\"$(_json_str "$title")\",\"body\":\"$(_json_str "$body")\",\"group\":\"IP审批\"}"
+        payload="{\"device_key\":\"$(_json_str "$BARK_KEY")\",\"title\":\"$(_json_str "$title")\",\"body\":\"$(_json_str "$body")\",\"markdown\":\"$(_json_str "$md")\",\"group\":\"IP审批\",\"level\":\"timeSensitive\",\"ttl\":1800}"
     else
-        payload="{\"title\":\"$(_json_str "$title")\",\"body\":\"$(_json_str "$body")\",\"group\":\"IP审批\"}"
+        payload="{\"title\":\"$(_json_str "$title")\",\"body\":\"$(_json_str "$body")\",\"markdown\":\"$(_json_str "$md")\",\"group\":\"IP审批\",\"level\":\"timeSensitive\",\"ttl\":1800}"
     fi
     curl -s -m 5 -H 'Content-Type: application/json' -d "$payload" "$BARK_URL" >/dev/null
 }
