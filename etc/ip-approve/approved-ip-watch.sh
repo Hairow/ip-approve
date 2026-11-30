@@ -78,9 +78,9 @@ notify_bark() {
     fi
     title="IP审批"
     if [ -n "${BARK_KEY:-}" ]; then
-        payload="{\"device_key\":\"$(_json_str "$BARK_KEY")\",\"title\":\"$(_json_str "$title")\",\"body\":\"$(_json_str "$body")\",\"markdown\":\"$(_json_str "$md")\",\"group\":\"IP审批\",\"level\":\"timeSensitive\",\"isArchive\":true,\"ttl\":1800}"
+        payload="{\"device_key\":\"$(_json_str "$BARK_KEY")\",\"title\":\"$(_json_str "$title")\",\"body\":\"$(_json_str "$body")\",\"markdown\":\"$(_json_str "$md")\",\"group\":\"IP审批\",\"level\":\"timeSensitive\",\"isArchive\":\"1\",\"ttl\":1800}"
     else
-        payload="{\"title\":\"$(_json_str "$title")\",\"body\":\"$(_json_str "$body")\",\"markdown\":\"$(_json_str "$md")\",\"group\":\"IP审批\",\"level\":\"timeSensitive\",\"isArchive\":true,\"ttl\":1800}"
+        payload="{\"title\":\"$(_json_str "$title")\",\"body\":\"$(_json_str "$body")\",\"markdown\":\"$(_json_str "$md")\",\"group\":\"IP审批\",\"level\":\"timeSensitive\",\"isArchive\":\"1\",\"ttl\":1800}"
     fi
     curl -s -m 5 -H 'Content-Type: application/json' -d "$payload" "$BARK_URL" >/dev/null
 }
