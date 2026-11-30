@@ -26,6 +26,7 @@ FORWARD_APPROVE_PORT6='5666 5667'
 
 # 钉钉一键审批（留空则推送退回纯文本，无按钮）
 # QUICK_SECRET: 32 位 hex，watch 算签名与 CGI 验签必须一致
-# QUICK_URL: 公网入口域名（Tailscale Funnel），如 https://<设备名>.<tailnet>.ts.net
+# QUICK_URL: 审批入口地址。手机在 tailnet 内即可直连路由器局域网地址，
+#            与 ipapprove-http 的监听地址保持一致（uhttpd 绑 192.168.100.1:50080）
 QUICK_SECRET='<32位hex>'
-QUICK_URL='https://istoreos.tailaf168e.ts.net'
+QUICK_URL='http://192.168.100.1:50080'

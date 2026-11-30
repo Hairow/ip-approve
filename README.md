@@ -13,10 +13,12 @@
   → fw4 probe-log 写内核日志
   → approved-ip-watch 抓取日志 → 写入 nft pending 集合 + pending.list → 推钉钉 actionCard / Bark 通知
   → 手机点「批准 / 拒绝」
-      → Tailscale Funnel 443 → 127.0.0.1:50080（uhttpd）
+      → tailnet 内直连 http://192.168.100.1:50080（uhttpd，经子网路由或家庭 LAN）
       → ip-approve-quick 验签（HMAC + 30 分钟时效 + pending 校验）
       → 写 allow / deny 名单与 nft 集合，即时生效
 ```
+
+审批入口不再经过 Tailscale Funnel：审批手机与路由器都在同一 tailnet 内，直接访问路由器的局域网地址即可（外网时由 istoreos 广播的 `192.168.100.0/24` 子网路由转发），无公网暴露、无 TLS 冷启动。
 
 未配置快捷审批（缺少 `QUICK_SECRET` 或 `QUICK_URL`）时，改发无按钮的 Markdown 通知，并提供指向 `https://192.168.100.1/switch.html` 的审批链接；核心审批链（探测 → pending → 面板手动批准 / 拒绝）不受影响。
 
@@ -32,7 +34,7 @@
 | openssl | HMAC-SHA256 签名 / 验签（钉钉加签 + 快捷链接） | 必需 |
 | busybox curl | 推送钉钉 / Bark | 必需（推送通道） |
 | busybox `logread -f` | watch 服务跟踪内核防火墙日志 | 必需 |
-| Tailscale（tailscaled，MagicDNS + HTTPS 证书） | Funnel 公网入口 `https://<域名>:443 → 127.0.0.1:50080` | 可选（一键审批需要） |
+| Tailscale（tailscaled，审批手机加入同一 tailnet） | 审批手机随时访问 `http://192.168.100.1:50080`（外网走 `192.168.100.0/24` 子网路由） | 可选（一键审批需要） |
 | 钉钉群机器人（webhook + 加签密钥） | 待审批通知与 actionCard 按钮 | 可选（推送通道） |
 | Bark（官方或自建服务，device_key） | 待审批通知，正文带批准 / 拒绝链接 | 可选（推送通道） |
 
@@ -45,10 +47,9 @@
 | `etc/ip-approve/approved.conf.example` | 配置模板：钉钉 webhook / 加签、Bark 接口 / 设备密钥、4 个端口变量、QUICK_SECRET / QUICK_URL；复制为 `approved.conf`，权限 600 |
 | `etc/ip-approve/ip-address.sh` | 共享严格 IPv4 / IPv6 / CIDR 校验函数，供主 CGI、快捷 CGI 与 watcher 调用 |
 | `etc/ip-approve/approved-ip-watch.sh` | 监听服务本体：解析探测日志 → pending 集合 + pending.list → 推钉钉 / Bark |
-| `etc/ip-approve/funnel-keepalive.sh` | Funnel 心跳保活：绕过 MagicDNS 取真实 ingress，`--resolve` 强制打公网入口，避免手机首次点审批链接等十几秒 |
 | `etc/ip-approve/sync-approve-firewall.sh` | 各组端口同步 + 缺失集合 / 规则自动重建 |
 | `etc/init.d/approved-ip-watch` | watch 服务 procd 定义（START=99）；注入 `APPROVE_WATCH_SVC=1` 供脚本入口闸门校验 |
-| `etc/init.d/ipapprove-http` | quick 签名 CGI 的 uhttpd 服务定义（127.0.0.1:50080，docroot 为 `etc/ip-approve/quick`） |
+| `etc/init.d/ipapprove-http` | quick 签名 CGI 的 uhttpd 服务定义（192.168.100.1:50080，docroot 为 `etc/ip-approve/quick`） |
 | `www/switch.html` | 面板前端：设备 / 服务开关 + IP 审批 / 黑名单 / 白名单弹层 |
 | `www/cgi-bin/ip-approve` | 审批执行核心 CGI（flock 原子更新底账与 nft 集合） |
 | `usr/share/ucode/luci/controller/admin/ipapprove.uc` | IP 审批接口：POST 写动作、GET 只读列表 |
@@ -80,7 +81,7 @@
 | `FORWARD_APPROVE_PORT4` | 外网 → lan 转发（v4）审批端口 |
 | `FORWARD_APPROVE_PORT6` | 外网 → lan 转发（v6，fnOS Web）审批端口 |
 | `QUICK_SECRET` | 32 位 hex，watch 签名与 CGI 验签必须一致 |
-| `QUICK_URL` | 公网入口域名（Tailscale Funnel）；留空则退回无按钮的 Markdown 通知 |
+| `QUICK_URL` | 审批入口地址，与 `ipapprove-http` 监听地址一致（如 `http://192.168.100.1:50080`）；留空则退回无按钮的 Markdown 通知 |
 
 forward 规则只按端口匹配、不限定目标主机，转发端口应只给单一目标服务使用。
 
@@ -101,17 +102,14 @@ Bark payload 同时携带 `body`（纯文本，含完整签名链接，供不支
 
 两个服务均已 enable 开机自启（S99）。watch 脚本入口带服务闸门：仅 procd 托管进程可进入前台主循环——主判据为 init 注入的 `APPROVE_WATCH_SVC=1` 标记，兜底认父进程为 PID 1（procd 收养）；在终端直接裸跑（父进程为 ash / sshd）会被拒绝并提示改用 init 脚本，不会再起第二个循环。`test` / `backfill` 子命令在闸门之前，不受限制。
 
-### Funnel 保活
+### 审批入口直连（已移除 Funnel 与心跳保活）
 
-手机点审批链接时，若 Funnel 隧道空闲较久，**首次**访问要等 10 秒以上（实测 TLS 握手 16.3s，属 TCP 重传退避），紧接着第二次只要 1.9s，说明是 ingress 到本机的回源通道冷启动，不是 CGI 慢（实际批准流程 0.75s 完成）。
+审批入口不再走 Tailscale Funnel，审批手机与路由器在同一 tailnet 内，直接访问 `http://192.168.100.1:50080`：
 
-`etc/ip-approve/funnel-keepalive.sh` 以 10 分钟间隔的心跳维持该通道热态，由 cron 调用：
-
-```sh
-*/10 * * * * /etc/ip-approve/funnel-keepalive.sh
-```
-
-脚本会解析 `QUICK_URL` 的域名，探测该域名对应的全部 ingress（v4/v6 各 3 个，并行、单实例 flock、失败才写日志），加 `-v` 可看每项耗时。间隔按实测余量选定：停掉保活后分别在空闲 6 / 11 / 16 分钟时从公网访问，总耗时仍是 1.85 / 2.04 / 1.91 秒（未冷启动），故 10 分钟一次有充分余量；每次约 30KB 流量（6 个 ingress × 握手与 246B 响应），合每天约 4MB。**注意**：本机 DNS 被 Tailscale MagicDNS 接管，`QUICK_URL` 会解析成 `100.x` 内网地址，直接访问只打到本机 tailscaled（约 0.14s，流量不出公网、ingress 不会变热），所以脚本必须用公共 DNS 取回真实 ingress 再用 `--resolve` 回填，等价于从公网访问同一个 URL。
+- 家庭 LAN 内直连路由器地址；外网时经 istoreos 广播的 `192.168.100.0/24` 子网路由转发（手机端接受该子网路由即可，无需额外配置）。
+- 链路不再跨越公网 ingress，原先 Funnel 空闲后首次访问要等 10 秒以上的冷启动问题随之消失，因此 `funnel-keepalive.sh` 与对应的 cron 心跳已删除，crontab 中不再有该条目。
+- `ipapprove-http` 的 uhttpd 直接监听 `192.168.100.1:50080`（原为 `127.0.0.1:50080` 仅供 Funnel 回源），协议为 HTTP，无证书依赖。
+- 手机端必须保持 Tailscale 连接（或处于家庭 LAN 内），这是唯一前提；不在 tailnet 内的设备无法访问审批链接。
 
 ### 手动维护命令
 

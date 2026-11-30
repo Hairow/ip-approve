@@ -6,7 +6,7 @@ PROG=/usr/sbin/uhttpd
 start_service() {
     procd_open_instance
     procd_set_param command "$PROG" -f \
-        -p 127.0.0.1:50080 \
+        -p 192.168.100.1:50080 \
         -h /etc/ip-approve/quick \
         -x /cgi-bin \
         -T 60 -t 10
